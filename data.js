@@ -1,6 +1,6 @@
 // Data layer: Firebase (Auth + Firestore) when config.js is filled in, otherwise an in-memory demo with sample data.
 import { CONFIG } from './config.js';
-import { today, addDays, occurrencesOn, thisMonth } from './util.js';
+import { today, addDays, occurrencesOn, thisMonth, localDate, localTime } from './util.js';
 
 const FB = 'https://www.gstatic.com/firebasejs/10.12.2/';
 export const isConfigured = () => !!(CONFIG.firebase && CONFIG.firebase.apiKey && !String(CONFIG.firebase.apiKey).startsWith('PASTE'));
@@ -121,11 +121,12 @@ function seed() {
     salma: S('سلمى', 'huda', [{ day: 0, time: '20:00' }, { day: 2, time: '20:00' }], 'Europe/London', 30, '2026-04-01'),
     hamza: S('حمزة', 'omar', [{ day: 6, time: '17:00' }, { day: 2, time: '17:00' }], 'Asia/Dubai', 45, '2026-05-01'),
     noor: S('نور', 'sara', [{ day: 1, time: '19:30' }, { day: 4, time: '19:30' }], 'Australia/Sydney', 30, '2026-02-01', { pausedUntil: addDays(today(), 10) }),
+    ali: S('علي', 'sara', [], 'Europe/Berlin', 30, '2026-05-01', { goal: 'إتمام سورة الملك مع إتقان المدود' }),
   };
   const B = (quota, fee, currency, extra = {}) => ({ quota, fee, currency, cycleStart: m0, cycleStartAt: 0, doneBefore: 0, ...extra });
   const billing = {
     yusuf: B(12, 600, 'TRY', { feeWith: 'مريم' }), maryam: B(8, 600, 'TRY', { feeWith: 'يوسف' }),
-    adam: B(12, 90, 'EUR'), zaid: B(8, 80, 'USD', { doneBefore: 2 }), layan: B(12, 300, 'SAR', { paidThrough: addDays(today(), 2) }),
+    adam: B(12, 90, 'EUR'), ali: B(8, 80, 'EUR'), zaid: B(8, 80, 'USD', { doneBefore: 2 }), layan: B(12, 300, 'SAR', { paidThrough: addDays(today(), 2) }),
     salma: B(8, 60, 'GBP', { doneBefore: 3 }), hamza: B(8, 250, 'AED'), noor: B(8, 70, 'USD'),
   };
   const attendance = {}, reports = {};
@@ -144,6 +145,13 @@ function seed() {
       }
     }
   }
+  // teacher app demo: a session that opens in a few minutes, one report waiting for the supervisor, one returned
+  const soon = Date.now() + 6 * 60000, cz = 'Africa/Cairo';
+  const demoMk = { studentId: 'ali', teacherId: 'sara', date: localDate(soon, cz), time: localTime(soon, cz), forDate: addDays(localDate(soon, cz), -1), note: 'تعويض (مثال)', at: Date.now() };
+  students.yusuf.goal = 'إتمام جزء عمّ مع إتقان أحكام النون الساكنة';
+  const recent = Object.entries(reports).filter(([, r]) => r.teacherId === 'sara').sort((a, b) => b[1].date.localeCompare(a[1].date));
+  if (recent[0]) Object.assign(recent[0][1], { status: 'returned', returnReason: 'الفيديو مقطوع من أول 10 دقايق، ارفعه تاني', video: 'https://drive.google.com/demo', sentAt: Date.now() - 864e5 });
+  if (recent[1]) Object.assign(recent[1][1], { status: 'submitted', noVideo: true, sentAt: Date.now() - 3600e3 });
   const pm = thisMonth();
   const payments = {
     p1: { studentId: 'yusuf', date: m0, month: pm, amount: 600, currency: 'TRY' },
@@ -160,7 +168,12 @@ function seed() {
       [thisMonth() + '_yusuf']: { studentId: 'yusuf', teacherId: 'sara', month: thisMonth(), start: 'سورة النبأ', end: 'سورة عبس آية ٢٠', achieved: 'أتمّ حفظ النبأ والنازعات مع مراجعة قصار السور', strengths: 'مخارج الحروف واضحة', improve: 'المدود', nextGoal: 'إتمام سورة عبس', teacherNote: 'يوسف مجتهد ما شاء الله', supNote: 'تقدّم ممتاز', status: 'published', publishedAt: Date.now(), updatedAt: Date.now() },
       [thisMonth() + '_maryam']: { studentId: 'maryam', teacherId: 'sara', month: thisMonth(), start: 'سورة الفجر', end: 'سورة البلد', achieved: 'حفظت الفجر والبلد', strengths: 'حفظ سريع', improve: 'التركيز', nextGoal: 'سورة الشمس', teacherNote: '', status: 'submitted', updatedAt: Date.now() },
     },
-    makeups: { k1: { studentId: 'maryam', teacherId: 'sara', date: addDays(today(), 2), time: '18:30', forDate: today(), note: 'تعويض حصة مؤجلة', at: Date.now() } },
+    makeups: { k1: { studentId: 'maryam', teacherId: 'sara', date: addDays(today(), 2), time: '18:30', forDate: today(), note: 'تعويض حصة مؤجلة', at: Date.now() }, k2: demoMk },
+    messages: {
+      m1: { teacherId: 'sara', from: 'sup', text: 'أهلًا أ. سارة، تمام هبعتلك ميعاد التعويضية النهارده.', byName: 'المشرفة (تجريبي)', at: Date.now() - 7200e3, read: false },
+      m2: { teacherId: 'sara', from: 'teacher', text: 'جزاكِ الله خيرًا، في انتظاره.', byName: 'أ. سارة (تجريبي)', at: Date.now() - 7000e3, read: true },
+      m3: { teacherId: 'omar', from: 'teacher', text: 'زيد هيسافر الأسبوع الجاي، ممكن نأجل حصتين؟', byName: 'الشيخ عمر', at: Date.now() - 3600e3, read: false },
+    },
     contacts: { c1: { studentId: 'zaid', date: addDays(today(), -3), method: 'whatsapp', reason: 'renewal', notes: 'الأم ستؤكد التجديد بعد الراتب', next: addDays(today(), -1), done: false, byName: 'المحاسب (تجريبي)', at: Date.now() - 3 * 864e5 } },
     payAdj: { a1: { teacherId: 'sara', month: thisMonth(), kind: 'bonus', amount: 150, reason: 'تغطية حصص زميلة', at: Date.now() } },
     payroll: {},
