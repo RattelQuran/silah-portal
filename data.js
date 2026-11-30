@@ -172,6 +172,8 @@ function seed() {
     messages: {
       m1: { teacherId: 'sara', from: 'sup', text: 'أهلًا أ. سارة، تمام هبعتلك ميعاد التعويضية النهارده.', byName: 'المشرفة (تجريبي)', at: Date.now() - 7200e3, read: false },
       m2: { teacherId: 'sara', from: 'teacher', text: 'جزاكِ الله خيرًا، في انتظاره.', byName: 'أ. سارة (تجريبي)', at: Date.now() - 7000e3, read: true },
+      m4: { teacherId: 'sara', studentId: 'yusuf', from: 'parent', text: 'السلام عليكم أ. سارة، يوسف عنده امتحان يوم الخميس، ممكن نخفف الواجب الأسبوع ده؟', byName: 'أم يوسف (تجريبي)', at: Date.now() - 5400e3, read: false },
+      m5: { teacherId: 'sara', studentId: 'yusuf', from: 'teacher', text: 'وعليكم السلام، أكيد. هنركّز على المراجعة بس لحد الامتحان، ربنا يوفقه.', byName: 'أ. سارة (تجريبي)', at: Date.now() - 5000e3, read: true },
       m3: { teacherId: 'omar', from: 'teacher', text: 'زيد هيسافر الأسبوع الجاي، ممكن نأجل حصتين؟', byName: 'الشيخ عمر', at: Date.now() - 3600e3, read: false },
     },
     contacts: { c1: { studentId: 'zaid', date: addDays(today(), -3), method: 'whatsapp', reason: 'renewal', notes: 'الأم ستؤكد التجديد بعد الراتب', next: addDays(today(), -1), done: false, byName: 'المحاسب (تجريبي)', at: Date.now() - 3 * 864e5 } },

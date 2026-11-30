@@ -80,7 +80,7 @@ export function teacherView(tab) {
   return `<div class="tapp">${topBar(tab)}${v ? v() : ''}</div>`;
 }
 function topBar(tab) {
-  const unread = D().msgs.filter(m => m.from === 'sup' && !m.read).length;
+  const unread = D().msgs.filter(m => m.from !== 'teacher' && !m.read).length;
   const alerts = notifications().length;
   const ttl = { 't-today': 'اليوم', 't-ses': 'حصصي', 't-kids': T.kid ? '' : 'طلابي', 't-more': T.more ? '' : 'المزيد', 't-msg': 'الرسايل' }[tab];
   return `<div class="tbar">${ttl ? `<h1>${ttl}</h1>` : '<span></span>'}<div class="tbar-a">
@@ -390,7 +390,7 @@ function kidCard(sid) {
     <div class="kgrid"><div><small>اللون</small><b><i class="tdot ${t.color}"></i> ${t.label}</b></div><div><small>نسبة الحضور (${U.monthLabel(m)})</small><b>${t.pct === null ? '—' : t.pct + '%'}</b><span class="note">${t.c.present + t.c.late} من ${t.c.present + t.c.late + t.c.absent} حصص</span></div>
     <div><small>آخر تقييمات</small><b>${t.reps.map(r => esc(r.rating || '—')).join(' · ') || '—'}</b></div></div>
     ${X.legend()}${X.dotsFor(s, m)}
-    <div class="actions"><button class="btn ghost sm" type="button" data-act="mrep" data-sid="${sid}">التقرير الشهري</button>${U.waLink(s.contact) ? `<a class="btn wa sm" href="${U.waLink(s.contact)}" target="_blank" rel="noopener">واتساب الأهل</a>` : ''}</div>
+    <div class="actions"><button class="btn ghost sm" type="button" data-act="mrep" data-sid="${sid}">التقرير الشهري</button><button class="btn blue sm" type="button" data-act="t-msgto" data-sid="${sid}">رسالة للأهل</button>${U.waLink(s.contact) ? `<a class="btn wa sm" href="${U.waLink(s.contact)}" target="_blank" rel="noopener">واتساب</a>` : ''}</div>
   </section>
   <section class="panel" style="margin-top:12px"><h2>سجل الحصص</h2>
     <div class="tlist flat">${hist.map(a => { const r = X.repOf(a.date, sid); return `<div class="trow static"><span class="tw"><b>${fmtDay(a.date)}</b><small>${esc((r && (r.newMem || r.review)) || '')}</small></span>${chip(ST[a.status] ? ST[a.status].l : a.status, ST[a.status] ? ST[a.status].c : '')}${r ? chip(REP_ST[repStatus(r)][0], REP_ST[repStatus(r)][1]) : ''}</div>`; }).join('') || '<p class="note">لا حصص مسجلة بعد.</p>'}</div>
@@ -473,25 +473,34 @@ function guideView() {
 
 /* ---------- 12. الرسايل ---------- */
 function msgView() {
-  const M = D().msgs.slice().sort((a, b) => a.at - b.at), sup = M, last = sup[sup.length - 1];
-  const kids = mine().filter(s => U.waLink(s.contact));
-  if (T.more === 'chat') return chatView(sup);
+  // one pinned thread with the supervisor (no studentId) + one thread per student with the parents
+  const all = D().msgs.slice().sort((a, b) => a.at - b.at);
+  const sup = all.filter(m => !m.studentId);
+  if (T.more === 'chat') return chatView(sup, 'المشرفة', '');
+  if (T.more.startsWith('pchat:')) { const sid = T.more.slice(6), s = X.sById(sid); return chatView(all.filter(m => m.studentId === sid), 'أهل ' + (s ? s.name : ''), sid); }
+  const row = (L, act, sid, av, name, empty, pin) => { const last = L[L.length - 1], un = L.filter(m => m.from !== 'teacher' && !m.read).length;
+    return `<button class="trow${pin ? ' pin' : ''}" type="button" data-act="${act}"${sid ? ` data-sid="${sid}"` : ''}><span class="av${pin ? '' : ' b'}">${esc(av)}</span><span class="tw"><b>${esc(name)}${pin ? ' ' + ICON.pin : ''}</b><small>${last ? esc((last.from === 'teacher' ? 'إنت: ' : '') + last.text) : empty}</small></span>${un ? `<i class="badge static">${un}</i>` : ''}${ICON.chev}</button>`; };
+  const kids = mine().slice().sort((a, b) => { const la = all.filter(m => m.studentId === a.id).pop(), lb = all.filter(m => m.studentId === b.id).pop(); return ((lb && lb.at) || 0) - ((la && la.at) || 0); });
   return `<div class="tlist">
-    <button class="trow pin" type="button" data-act="t-chat"><span class="av">م</span><span class="tw"><b>المشرفة ${ICON.pin}</b><small>${last ? esc((last.from === 'sup' ? '' : 'إنت: ') + last.text) : 'ابعت أي سؤال للمشرفة من هنا'}</small></span>${sup.filter(m => m.from === 'sup' && !m.read).length ? `<i class="badge static">${sup.filter(m => m.from === 'sup' && !m.read).length}</i>` : ''}${ICON.chev}</button>
-    ${kids.map(s => `<a class="trow" href="${U.waLink(s.contact)}" target="_blank" rel="noopener"><span class="av b">${esc(s.name.slice(0, 1))}</span><span class="tw"><b>أهل ${esc(s.name)}</b><small>على واتساب</small></span>${ICON.chev}</a>`).join('')}
-  </div>`;
+    ${row(sup, 't-chat', '', 'م', 'المشرفة', 'ابعت أي سؤال للمشرفة من هنا', true)}
+    ${kids.map(s => row(all.filter(m => m.studentId === s.id), 't-pchat', s.id, s.name.slice(0, 1), 'أهل ' + s.name, 'ابدأ المحادثة مع أهل ' + s.name, false)).join('')}
+  </div>
+  <p class="note" style="margin-top:10px">محادثات الأهل جوه البوابة، والمشرفة تقدر تطّلع عليها. مش محتاج رقم ولي الأمر.</p>`;
 }
-function chatView(M) {
-  return `${back('المشرفة', 't-chatback')}<div class="chat" id="chatBox">${M.map(m => `<div class="bub ${m.from === 'teacher' ? 'mine' : ''}"><span>${esc(m.text)}</span><small>${esc(m.byName || '')} · ${fmtDay(U.localDate(m.at, U.VIEW_TZ))} ${viewT(m.at)}</small></div>`).join('') || '<p class="note" style="text-align:center">مفيش رسايل لسه.</p>'}</div>
-  <form id="chatF" class="chatf" novalidate><input id="chatT" placeholder="اكتب رسالتك للمشرفة" autocomplete="off"><button class="btn blue" type="submit">${ICON.send}</button></form>`;
+function chatView(M, title, sid) {
+  const s = sid ? X.sById(sid) : null, wa = s && U.waLink(s.contact);
+  return `${back(title, 't-chatback')}${sid ? `<p class="note" style="margin:-4px 0 8px">الرسايل هنا بتوصل لولي الأمر في بوابته، والمشرفة تقدر تشوفها.${wa ? ` <a href="${wa}" target="_blank" rel="noopener">أو كلّمهم واتساب</a>` : ''}</p>` : ''}<div class="chat" id="chatBox">${M.map(m => `<div class="bub ${m.from === 'teacher' ? 'mine' : ''}"><span>${esc(m.text)}</span><small>${esc(m.byName || '')} · ${fmtDay(U.localDate(m.at, U.VIEW_TZ))} ${viewT(m.at)}</small></div>`).join('') || '<p class="note" style="text-align:center">مفيش رسايل لسه.</p>'}</div>
+  <form id="chatF" class="chatf" data-sid="${sid}" novalidate><input id="chatT" placeholder="${sid ? 'اكتب رسالتك لولي الأمر' : 'اكتب رسالتك للمشرفة'}" autocomplete="off"><button class="btn blue" type="submit">${ICON.send}</button></form>`;
 }
-async function markRead() {
-  const un = D().msgs.filter(m => m.from === 'sup' && !m.read);
+async function markRead(sid) {
+  const un = D().msgs.filter(m => m.from !== 'teacher' && !m.read && (sid ? m.studentId === sid : !m.studentId));
   for (const m of un) { try { await X.S.api.set('messages', m.id, { read: true }, true); m.read = true; } catch (e) { /* rules may not allow it yet */ } }
 }
-export async function sendMsg(teacherId, text, from) {
+// studentId set = a thread with that student's parents; empty = the teacher's thread with the supervisor
+export async function sendMsg(teacherId, text, from, studentId = '', list = D().msgs) {
   const body = { teacherId, from, text, byName: X.S.prof.name || '', at: now(), read: false, by: X.S.user.uid };
-  try { const id = await X.S.api.add('messages', body); D().msgs.push({ id, ...body }); return true; } catch (e) { X.fail(e); return false; }
+  if (studentId) body.studentId = studentId;
+  try { const id = await X.S.api.add('messages', body); list.push({ id, ...body }); return true; } catch (e) { X.fail(e); return false; }
 }
 
 /* ---------- events ---------- */
@@ -509,7 +518,7 @@ export function teacherAct(a, t) {
     't-kid': () => { X.closeSheet(); T.kid = sid; T.room = T.room; go('t-kids'); }, 't-kidsback': () => { T.kid = null; go('t-kids'); }, 't-goal': () => editGoal(sid),
     't-more': () => { T.more = t.dataset.k; go('t-more'); }, 't-moreback': () => { T.more = ''; X.render(); },
     't-devtest': devTest, 't-devstop': devStop,
-    't-chat': () => { T.more = 'chat'; markRead(); X.render(); }, 't-chatback': () => { T.more = ''; X.render(); },
+    't-chat': () => { T.more = 'chat'; markRead(''); X.render(); }, 't-msgto': () => { X.closeSheet(); T.more = 'pchat:' + sid; markRead(sid); go('t-msg'); }, 't-pchat': () => { T.more = 'pchat:' + sid; markRead(sid); X.render(); }, 't-chatback': () => { T.more = ''; X.render(); },
     'copyrep2': () => { const s = X.sById(sid), r = X.repOf(d, sid); if (s && r) X.copyText(X.parentMsg(s, r)); },
   }[a];
   if (map) { map(); return true; }
@@ -520,7 +529,7 @@ export function teacherAfterRender() {
   if (n) n.oninput = () => { try { localStorage.setItem('silah-room-' + n.dataset.roomnote, n.value); } catch (e) { /* ignore */ } };
   const f = document.getElementById('chatF');
   if (f) { const box = document.getElementById('chatBox'); box.scrollTop = box.scrollHeight;
-    f.onsubmit = async e => { e.preventDefault(); const i = document.getElementById('chatT'); const v = i.value.trim(); if (!v) return; if (await sendMsg(tid(), v, 'teacher')) { X.render(); } }; }
+    f.onsubmit = async e => { e.preventDefault(); const i = document.getElementById('chatT'); const v = i.value.trim(); if (!v) return; if (await sendMsg(tid(), v, 'teacher', f.dataset.sid || '')) { X.render(); } }; }
   if (X.S.tab !== 't-more' || T.more !== 'dev') devStop();
 }
 

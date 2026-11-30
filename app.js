@@ -107,6 +107,7 @@ async function loadAll() {
       d.students.push(s); if (b) d.billing[sid] = b; d.att.push(...(at || [])); d.reports.push(...(rp || []).filter(x => !x.status || x.status === 'approved')); d.payments.push(...(pay || []));
       const [mo, mk] = await Promise.all([safe(A.list('monthlyReports', [['studentId', '==', sid], ['status', '==', 'published']])), safe(A.list('makeups', [['studentId', '==', sid]]))]);
       d.monthly.push(...(mo || [])); d.makeups.push(...(mk || []));
+      d.msgs.push(...((await safe(A.list('messages', [['studentId', '==', sid]]))) || []));
     }
   }
   d.attMap = {}; d.att.forEach(a => d.attMap[a.date + '_' + a.studentId] = a);
@@ -350,13 +351,36 @@ function openReview(id) {
   $('rv-back').onclick = () => { const v = $('rv-t').value.trim(); if (!v) { $('rv-e').hidden = false; return; } done({ status: 'returned', returnReason: v }); };
 }
 function supMsgPanel() {
-  const by = {}; D.msgs.forEach(m => (by[m.teacherId] = by[m.teacherId] || []).push(m));
+  const by = {}; D.msgs.filter(m => !m.studentId).forEach(m => (by[m.teacherId] = by[m.teacherId] || []).push(m));
   const rows = Object.entries(D.teachers).map(([id, t]) => { const L = (by[id] || []).sort((a, b) => a.at - b.at); const un = L.filter(m => m.from === 'teacher' && !m.read).length; const last = L[L.length - 1];
     return `<button class="alert" type="button" data-act="supchat" data-t="${id}" style="border:0;width:100%;text-align:start;cursor:pointer"><span style="flex:1"><b>${esc(t.name)}</b><br><span class="note">${last ? esc(last.text).slice(0, 60) : 'لا رسائل'}</span></span>${un ? chip(un + ' جديدة', 'miss') : ''}</button>`; }).join('');
-  return `<section class="panel"><h2>رسائل المعلمين</h2>${rows}</section>`;
+  return `<section class="panel"><h2>رسائل المعلمين</h2>${rows}</section>${parentThreadsPanel()}`;
+}
+/* teacher ↔ parent threads: the supervisor can read every one of them */
+function parentThreadsPanel() {
+  const by = {}; D.msgs.filter(m => m.studentId).forEach(m => (by[m.studentId] = by[m.studentId] || []).push(m));
+  const L = Object.entries(by).map(([sid, M]) => [sid, M.sort((a, b) => a.at - b.at)]).sort((a, b) => b[1][b[1].length - 1].at - a[1][a[1].length - 1].at);
+  return `<section class="panel"><h2>محادثات المعلمين مع الأهل</h2>${L.length ? L.slice(0, 15).map(([sid, M]) => { const s = sById(sid) || {}, last = M[M.length - 1];
+    return `<button class="alert" type="button" data-act="pthread" data-sid="${esc(sid)}" style="border:0;width:100%;text-align:start;cursor:pointer"><span style="flex:1"><b>أهل ${esc(s.name || '—')} · ${esc(tName(s.teacherId || last.teacherId))}</b><br><span class="note">${esc(last.byName || '')}: ${esc(last.text).slice(0, 60)}</span></span>${chip(String(M.length))}</button>`; }).join('') : '<p class="note">مفيش محادثات لسه.</p>'}</section>`;
+}
+function openParentThread(sid) {
+  const s = sById(sid) || {}, L = D.msgs.filter(m => m.studentId === sid).sort((a, b) => a.at - b.at);
+  openSheet(`<h2>أهل ${esc(s.name || '')} مع ${esc(tName(s.teacherId))}</h2><p class="note" style="margin:-6px 0 10px">للاطّلاع فقط. رسايل المعلم على الشمال.</p><div class="chat" id="chatBox">${L.map(m => `<div class="bub ${m.from === 'teacher' ? '' : 'mine'}"><span>${esc(m.text)}</span><small>${esc(m.byName || '')} · ${fmtDate(U.localDate(m.at, U.VIEW_TZ))} ${fmtTime(U.localTime(m.at, U.VIEW_TZ))}</small></div>`).join('')}</div>
+    <div class="foot"><button class="btn ghost" type="button" data-act="close">إغلاق</button></div>`);
+  $('chatBox').scrollTop = 1e6;
+}
+/* parent side: one thread per child with that child's teacher */
+function openParentChat(sid) {
+  const s = sById(sid); if (!s) return;
+  const L = D.msgs.filter(m => m.studentId === sid).sort((a, b) => a.at - b.at);
+  openSheet(`<h2>رسايل مع ${esc(tName(s.teacherId))}</h2><p class="note" style="margin:-6px 0 10px">عن ${esc(s.name)} · المشرفة تقدر تطّلع على المحادثة.</p><div class="chat" id="chatBox">${L.map(m => `<div class="bub ${m.from === 'parent' ? 'mine' : ''}"><span>${esc(m.text)}</span><small>${esc(m.byName || '')} · ${fmtDate(U.localDate(m.at, U.kTz(s)))} ${fmtTime(U.localTime(m.at, U.kTz(s)))}</small></div>`).join('') || '<p class="note">اكتب أول رسالة للمعلم.</p>'}</div>
+    <form id="pcF" class="chatf" novalidate><input id="pcT" placeholder="اكتب رسالتك للمعلم" autocomplete="off"><button class="btn blue" type="submit">إرسال</button></form>`);
+  $('chatBox').scrollTop = 1e6;
+  L.filter(m => m.from === 'teacher' && !m.read).forEach(m => { m.read = true; S.api.set('messages', m.id, { read: true }, true).catch(() => { }); });
+  $('pcF').onsubmit = async e => { e.preventDefault(); const v = $('pcT').value.trim(); if (!v) return; if (await sendMsg(s.teacherId || '', v, 'parent', sid)) { openParentChat(sid); render(); } };
 }
 function openSupChat(tid) {
-  const L = D.msgs.filter(m => m.teacherId === tid).sort((a, b) => a.at - b.at);
+  const L = D.msgs.filter(m => m.teacherId === tid && !m.studentId).sort((a, b) => a.at - b.at);
   openSheet(`<h2>${esc(tName(tid))}</h2><div class="chat" id="chatBox">${L.map(m => `<div class="bub ${m.from === 'sup' ? 'mine' : ''}"><span>${esc(m.text)}</span><small>${esc(m.byName || '')} · ${fmtDate(U.localDate(m.at, U.VIEW_TZ))} ${fmtTime(U.localTime(m.at, U.VIEW_TZ))}</small></div>`).join('') || '<p class="note">لا رسائل بعد.</p>'}</div>
     <form id="scF" class="chatf" novalidate><input id="scT" placeholder="رد على المعلم" autocomplete="off"><button class="btn blue" type="submit">إرسال</button></form>`);
   $('chatBox').scrollTop = 1e6;
@@ -733,6 +757,8 @@ function viewKids() {
       ${legend()}${dotsFor(s, m)}
       ${(() => { const up = D.makeups.filter(k => k.studentId === s.id && k.date >= U.today()).sort((a, b) => a.date.localeCompare(b.date)); return up.length ? `<div class="chips">${up.map(k => { const ms = U.wallToMs(k.date, k.time || '00:00', ACAD_TZ); return chip('حصة تعويضية: ' + fmtDay(U.localDate(ms, U.kTz(s))) + ' ' + fmtTime(U.localTime(ms, U.kTz(s))) + ' بتوقيت ' + U.zoneName(U.kTz(s)), 'res'); }).join('')}</div>` : ''; })()}
       ${monthlyForParent(s)}
+      ${(() => { const M = D.msgs.filter(x => x.studentId === s.id).sort((a, b) => a.at - b.at), un = M.filter(x => x.from === 'teacher' && !x.read).length, last = M[M.length - 1];
+        return `<button class="alert" type="button" data-act="pchat" data-sid="${s.id}" style="border:0;width:100%;text-align:start;cursor:pointer"><span style="flex:1"><b>رسايل مع ${esc(tName(s.teacherId))}</b><br><span class="note">${last ? esc((last.from === 'parent' ? 'إنت: ' : '') + last.text).slice(0, 70) : 'اسأل المعلم أو ابعتله ملاحظة من هنا'}</span></span>${un ? chip(un + ' جديدة', 'miss') : chip('فتح')}</button>`; })()}
       <h3 style="font-size:1rem">آخر تقارير الحصص</h3>
       ${reps.length ? reps.map(r => `<div class="rep"><b>${fmtDay(r.date)}${r.rating ? ' · ' + esc(r.rating) : ''}</b>${r.newMem ? `<span>الحفظ الجديد: ${esc(r.newMem)}</span>` : ''}${r.review ? `<span>المراجعة: ${esc(r.review)}</span>` : ''}${r.homework ? `<span>الواجب: <b>${esc(r.homework)}</b></span>` : ''}${r.notes ? `<span>ملاحظة المعلم: ${esc(r.notes)}</span>` : ''}</div>`).join('') : '<p class="note">لا تقارير بعد.</p>'}
       ${U.safeLink(s.link || (D.teachers[s.teacherId] || {}).room) ? `<a class="btn red" style="align-self:flex-start" href="${esc(U.safeLink(s.link || (D.teachers[s.teacherId] || {}).room))}" target="_blank" rel="noopener">دخول الحلقة</a>` : ''}
@@ -934,6 +960,8 @@ document.addEventListener('click', e => {
   if (a.startsWith('t-') || a === 'copyrep2') { if (teacherAct(a, t)) return; }
   if (a === 'review') return openReview(t.dataset.id);
   if (a === 'supchat') return openSupChat(t.dataset.t);
+  if (a === 'pthread') return openParentThread(t.dataset.sid);
+  if (a === 'pchat') return openParentChat(t.dataset.sid);
   if (a === 'backdrop') { if (e.target === t) closeSheet(); return; }
   if (a === 'tf') { S.tf = t.value; render(); return; }
   const go = {
