@@ -141,7 +141,7 @@ function seed() {
       attendance[id] = { studentId: o.s.id, teacherId: o.s.teacherId, date: D, month: D.slice(0, 7), status, at: Date.now() };
       if (status !== 'absent' && status !== 'excused' && k % 3 !== 0) {
         const su = surahs[k % surahs.length];
-        reports[id] = { studentId: o.s.id, teacherId: o.s.teacherId, date: D, month: D.slice(0, 7), newMem: 'سورة ' + su + ' ' + (1 + k % 10) + '–' + (6 + k % 10), review: 'سورة ' + surahs[(k + 2) % surahs.length], rating: ['ممتاز', 'جيد جدًا', 'جيد'][k % 3], homework: 'مراجعة الآيات الجديدة ٣ مرات يوميًا', notes: k % 4 === 0 ? 'يحتاج تركيزًا أكثر في المدود' : '', at: Date.now() };
+        reports[id] = { studentId: o.s.id, teacherId: o.s.teacherId, date: D, month: D.slice(0, 7), newMem: 'سورة ' + su + ' ' + (1 + k % 10) + '–' + (6 + k % 10), review: 'سورة ' + surahs[(k + 2) % surahs.length], rating: ['ممتاز', 'جيد جدًا', 'جيد'][k % 3], homework: 'مراجعة الآيات الجديدة ٣ مرات يوميًا', notes: k % 4 === 0 ? 'يحتاج تركيزًا أكثر في المدود' : '', at: Date.now(), ...(k % 5 ? { status: 'approved' } : {}) };  // every 5th one is an old report with no status (admin migration button)
       }
     }
   }

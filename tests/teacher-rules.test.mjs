@@ -1,8 +1,8 @@
-// Teacher-app rules (PR #3): goal, report statuses, messages. Run with: npm run teacher-rules (emulator, demo-silah).
+// Rules tests: the live rules (2026-11-30) + the teacher app (PR #3). Run with: npm run rules (emulator, demo-silah).
 import { test, before, after, beforeEach } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { doc, getDocs, setDoc, updateDoc, addDoc, collection, query, where } from 'firebase/firestore';
+import { doc, getDoc, getDocs, setDoc, updateDoc, addDoc, deleteDoc, collection, query, where } from 'firebase/firestore';
 
 let env;
 const people = {
@@ -29,7 +29,7 @@ beforeEach(async () => {
     await setDoc(doc(db, 'students', 'yusuf'), { name: 'يوسف', teacherId: 'sara', goal: '' });
     await setDoc(doc(db, 'students', 'adam'), { name: 'آدم', teacherId: 'omar' });
     await setDoc(doc(db, 'reports', '2026-11-18_yusuf'), rep({ date: '2026-11-18', status: 'approved' }));
-    await setDoc(doc(db, 'reports', '2026-11-19_yusuf'), rep({ date: '2026-11-19', status: 'returned', returnReason: 'الفيديو مقطوع' }));
+    await setDoc(doc(db, 'reports', '2026-11-19_yusuf'), rep({ date: '2026-11-19', status: 'returned', returnReason: 'الفيديو مقطوع', reviewedBy: 'u-sup', reviewedAt: 5, supComment: '' }));
     await setDoc(doc(db, 'messages', 'm-sup'), msg('sup', { from: 'sup', by: 'u-sup' }));
     await setDoc(doc(db, 'messages', 'm-par'), msg('sara', { studentId: 'yusuf' }));
     await setDoc(doc(db, 'messages', 'm-omar'), msg('omar', { teacherId: 'omar', studentId: 'adam', by: 'u-omar' }));
@@ -56,7 +56,7 @@ test('the older report form (no status) still works for the teacher', async () =
   await assertSucceeds(setDoc(doc(as('sara'), 'reports', '2026-11-20_yusuf'), r));
 });
 test('a returned report can be resent; an approved one is closed for the teacher', async () => {
-  await assertSucceeds(setDoc(doc(as('sara'), 'reports', '2026-11-19_yusuf'), rep({ date: '2026-11-19' })));
+  await assertSucceeds(setDoc(doc(as('sara'), 'reports', '2026-11-19_yusuf'), rep({ date: '2026-11-19', returnReason: '' }), { merge: true }));   // as the app sends it
   await assertFails(setDoc(doc(as('sara'), 'reports', '2026-11-18_yusuf'), rep({ date: '2026-11-18' })));
 });
 test('the supervisor approves or returns; the accountant cannot', async () => {
@@ -100,4 +100,42 @@ test('after sending, only «read» can change, and only by someone in the thread
 test('empty or very long messages are refused', async () => {
   await assertFails(addDoc(collection(as('sara'), 'messages'), msg('sara', { text: '' })));
   await assertFails(addDoc(collection(as('sara'), 'messages'), msg('sara', { text: 'ا'.repeat(2001) })));
+});
+
+/* ---- advisor review (2026-11-30) ---- */
+test('a parent reads approved reports only, by query or directly', async () => {
+  await assertSucceeds(getDocs(query(collection(as('mom'), 'reports'), where('studentId', '==', 'yusuf'), where('status', '==', 'approved'))));
+  await assertFails(getDocs(query(collection(as('mom'), 'reports'), where('studentId', '==', 'yusuf'))));
+  await assertSucceeds(getDoc(doc(as('mom'), 'reports', '2026-11-18_yusuf')));
+  await assertFails(getDoc(doc(as('mom'), 'reports', '2026-11-19_yusuf')));
+  await assertFails(getDocs(query(collection(as('dad'), 'reports'), where('studentId', '==', 'yusuf'), where('status', '==', 'approved'))));
+});
+test('a teacher cannot fake the review, move a report, or file it under another id', async () => {
+  await assertFails(setDoc(doc(as('sara'), 'reports', '2026-11-19_yusuf'), rep({ date: '2026-11-19', reviewedBy: 'u-sara', reviewedAt: 9 })));
+  await assertFails(setDoc(doc(as('sara'), 'reports', '2026-11-19_yusuf'), rep({ date: '2026-11-22' }), { merge: true }));
+  await assertFails(setDoc(doc(as('sara'), 'reports', '2026-11-21_yusuf'), rep({ date: '2026-11-21', supComment: 'ممتاز' })));
+  await assertFails(setDoc(doc(as('sara'), 'reports', 'anything'), rep()));
+  await assertFails(setDoc(doc(as('sara'), 'reports', '2026-11-20_adam'), rep({ studentId: 'adam' })));
+});
+test('«read» can only be switched on, and the send time must be now', async () => {
+  await assertFails(updateDoc(doc(as('sup'), 'messages', 'm-sup'), { read: 'x' }));
+  await assertFails(updateDoc(doc(as('sup'), 'messages', 'm-sup'), { read: false }));
+  await assertFails(addDoc(collection(as('sara'), 'messages'), msg('sara', { at: Date.now() - 86400e3 })));
+  await assertFails(addDoc(collection(as('sara'), 'messages'), msg('sara', { at: '2026' })));
+});
+test('only the admin deletes messages', async () => {
+  await assertFails(deleteDoc(doc(as('sup'), 'messages', 'm-sup')));
+  await assertFails(deleteDoc(doc(as('sara'), 'messages', 'm-par')));
+});
+
+/* ---- live behaviour kept as it was ---- */
+test('live rules kept: teacher attendance for own students, supervisor edits students, public form with any source', async () => {
+  await assertSucceeds(setDoc(doc(as('sara'), 'attendance', '2026-11-20_yusuf'), { studentId: 'yusuf', teacherId: 'sara', date: '2026-11-20', month: '2026-11', status: 'present', startedAt: 1 }));
+  await assertSucceeds(setDoc(doc(as('sara'), 'attendance', '2026-11-20_yusuf'), { endedAt: 2 }, { merge: true }));
+  await assertFails(setDoc(doc(as('sara'), 'attendance', '2026-11-20_adam'), { studentId: 'adam', teacherId: 'sara', date: '2026-11-20', status: 'present' }));
+  await assertSucceeds(updateDoc(doc(as('sup'), 'students', 'yusuf'), { name: 'يوسف أحمد' }));
+  await assertSucceeds(setDoc(doc(as('sup'), 'students', 'new1'), { name: 'جديد', teacherId: 'sara' }));
+  const anon = env.unauthenticatedContext().firestore();
+  await assertSucceeds(addDoc(collection(anon, 'registrations'), { parentName: 'أم ريان', studentName: 'ريان', studentAge: 7, country: 'ألمانيا', whatsapp: '+49 151 000 0000', course: 'quran', preferredTime: 'evening', notes: '', status: 'new', source: 'instagram', at: Date.now() }));
+  await assertFails(getDocs(collection(anon, 'messages')));
 });

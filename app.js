@@ -102,9 +102,9 @@ async function loadAll() {
     d.msgs = (await safe(A.list('messages', by))) || [];
   } else if (r === 'parent') {
     for (const sid of S.prof.studentIds || []) {
-      const [s, b, at, rp, pay] = await Promise.all([safe(A.get('students', sid)), safe(A.get('billing', sid)), safe(A.list('attendance', [['studentId', '==', sid]])), safe(A.list('reports', [['studentId', '==', sid]])), safe(A.list('payments', [['studentId', '==', sid]]))]);
+      const [s, b, at, rp, pay] = await Promise.all([safe(A.get('students', sid)), safe(A.get('billing', sid)), safe(A.list('attendance', [['studentId', '==', sid]])), safe(A.list('reports', [['studentId', '==', sid], ['status', '==', 'approved']])), safe(A.list('payments', [['studentId', '==', sid]]))]);
       if (!s) continue;
-      d.students.push(s); if (b) d.billing[sid] = b; d.att.push(...(at || [])); d.reports.push(...(rp || []).filter(x => !x.status || x.status === 'approved')); d.payments.push(...(pay || []));
+      d.students.push(s); if (b) d.billing[sid] = b; d.att.push(...(at || [])); d.reports.push(...(rp || [])); d.payments.push(...(pay || []));
       const [mo, mk] = await Promise.all([safe(A.list('monthlyReports', [['studentId', '==', sid], ['status', '==', 'published']])), safe(A.list('makeups', [['studentId', '==', sid]]))]);
       d.monthly.push(...(mo || [])); d.makeups.push(...(mk || []));
       d.msgs.push(...((await safe(A.list('messages', [['studentId', '==', sid]]))) || []));
@@ -336,7 +336,9 @@ function viewSup() {
 /* ---------- report review + teacher messages (supervisor side of the teacher app) ---------- */
 function reviewPanel() {
   const L = D.reports.filter(r => r.status === 'submitted').sort((a, b) => (a.sentAt || 0) - (b.sentAt || 0));
+  const old = can.admin() ? D.reports.filter(r => !r.status).length : 0;
   return `<section class="panel"><div class="ph"><h2>تقارير بانتظار مراجعتك</h2>${L.length ? chip(String(L.length), 'warn') : ''}</div>
+    ${old ? `<div class="alert amber"><span style="flex:1"><b>${old} تقرير قديم من غير حالة</b><br><span class="note">خطوة مرة واحدة قبل نشر القواعد الجديدة: تتعلّم «اتوافق عليها» عشان تفضل ظاهرة للأهل.</span></span><button class="btn ghost sm" type="button" data-act="migrep">اعتمادها</button></div>` : ''}
     ${L.length ? L.slice(0, 12).map(r => { const s = sById(r.studentId); return `<div class="alert amber"><span style="flex:1"><b>${esc(s ? s.name : '—')} · ${fmtDay(r.date)}</b><br><span class="note">${esc(tName(r.teacherId))}${r.video ? ' · فيه فيديو' : ''}</span></span><button class="btn red sm" type="button" data-act="review" data-id="${r.date}_${r.studentId}">مراجعة</button></div>`; }).join('') : '<p class="note">مفيش تقارير مستنية.</p>'}</section>`;
 }
 function openReview(id) {
@@ -349,6 +351,12 @@ function openReview(id) {
   const done = async patch => { try { await S.api.set('reports', id, { ...patch, reviewedAt: Date.now(), reviewedBy: S.user.uid }, true); closeSheet(); toast(patch.status === 'approved' ? 'اتعتمد التقرير' : 'رجع للمعلم'); await reload(); } catch (x) { fail(x); } };
   $('rvF').onsubmit = e => { e.preventDefault(); done({ status: 'approved', supComment: $('rv-t').value.trim() }); };
   $('rv-back').onclick = () => { const v = $('rv-t').value.trim(); if (!v) { $('rv-e').hidden = false; return; } done({ status: 'returned', returnReason: v }); };
+}
+async function migrateOldReports() {
+  const L = D.reports.filter(r => !r.status); if (!L.length) return;
+  if (!confirm(L.length + ' تقرير قديم هيتعلّم «اتوافق عليها». نكمل؟')) return;
+  const t = Date.now();
+  try { await S.api.batch(L.map(r => ({ c: 'reports', id: r.id, data: { ...r, id: undefined, status: 'approved', migratedAt: t } }))); toast('اتعلّم ' + L.length + ' تقرير'); await reload(); } catch (x) { fail(x); }
 }
 function supMsgPanel() {
   const by = {}; D.msgs.filter(m => !m.studentId).forEach(m => (by[m.teacherId] = by[m.teacherId] || []).push(m));
@@ -961,6 +969,7 @@ document.addEventListener('click', e => {
   if (a === 'review') return openReview(t.dataset.id);
   if (a === 'supchat') return openSupChat(t.dataset.t);
   if (a === 'pthread') return openParentThread(t.dataset.sid);
+  if (a === 'migrep') return migrateOldReports();
   if (a === 'pchat') return openParentChat(t.dataset.sid);
   if (a === 'backdrop') { if (e.target === t) closeSheet(); return; }
   if (a === 'tf') { S.tf = t.value; render(); return; }

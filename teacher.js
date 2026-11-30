@@ -289,7 +289,7 @@ async function sendReport() {
     await X.S.api.set('attendance', id, { ...a, ...base, status: d.att, lateMin: d.att === 'late' ? Number(d.lateMin) || a.lateMin || 0 : 0, at: a.at || t, by: a.by || X.S.user.uid, id: undefined });
     if (d.att !== 'absent' || d.notes) {
       await X.S.api.set('reports', id, { ...base, newMem: d.newMem.trim(), review: d.review.trim(), rating: d.rating, homework: d.homework.trim(), notes: d.notes.trim(), supNote: d.supNote.trim(),
-        video: U.safeLink(d.video) || '', noVideo: !!d.noVideo, activities: d.activities, status: 'submitted', sentAt: t, at: t, by: X.S.user.uid, returnReason: '' });
+        video: U.safeLink(d.video) || '', noVideo: !!d.noVideo, activities: d.activities, status: 'submitted', sentAt: t, at: t, by: X.S.user.uid, returnReason: '' }, true);  // merge: the supervisor's review fields stay
     }
     try { localStorage.removeItem(draftKey(w.sid, w.date)); localStorage.removeItem('silah-room-' + id); } catch (e) { /* ignore */ }
     T.rw = null; X.closeSheet(); X.toast(d.att === 'absent' && !d.notes ? 'اتسجل الغياب' : 'اتبعت للمشرفة'); await X.reload();
