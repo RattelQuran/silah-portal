@@ -1,13 +1,18 @@
 import { CONFIG } from './config.js';
 import { initData } from './data.js';
 import * as U from './util.js';
+import { initTeacher, teacherTabs, teacherView, bottomNav, teacherAct, teacherAfterRender, sendMsg, REP_ST } from './teacher.js';
 const { esc, fmtN, fmtDate, fmtDay, fmtTime, ST, ST_KEYS, COUNTED, DAYS, DAY_ORDER } = U;
 
 const ACAD_TZ = 'Africa/Cairo';           // dates of attendance/reports are keyed in academy time
 const $ = id => document.getElementById(id);
 const S = { api: null, user: null, prof: null, tab: '', date: U.today(), month: U.thisMonth(), q: '', tf: 'all', rf: 'open', busy: new Set() };
 let D = emptyData();
-function emptyData() { return { teachers: {}, students: [], billing: {}, att: [], reports: [], payments: [], expenses: [], payouts: [], rates: {}, main: {}, tRates: {}, users: [], invites: [], regs: [], monthly: [], makeups: [], contacts: [], adj: [], payroll: [] }; }
+initTeacher({ S, D: () => D, toast: m => toast(m), fail: e => fail(e), openSheet: h => openSheet(h), closeSheet: () => closeSheet(), reload: () => reload(), render: () => render(),
+  sessionsOn: (d, st) => sessionsOn(d, st), rec: (d, s) => rec(d, s), repOf: (d, s) => repOf(d, s), sById: id => sById(id), durOf: s => durOf(s), duesOf: (t, m) => duesOf(t, m),
+  monthCounts: (s, m) => monthCounts(s, m), dotsFor: (s, m) => dotsFor(s, m), legend: () => legend(), chip: (t, c) => chip(t, c), lastReport: s => lastReport(s), monthNav: () => monthNav(),
+  mrChip: r => mrChip(r), mrOf: (s, m) => mrOf(s, m), copyText: t => copyText(t), parentMsg: (s, r) => parentMsg(s, r) });
+function emptyData() { return { teachers: {}, students: [], billing: {}, att: [], reports: [], payments: [], expenses: [], payouts: [], rates: {}, main: {}, tRates: {}, users: [], invites: [], regs: [], monthly: [], makeups: [], contacts: [], adj: [], payroll: [], msgs: [] }; }
 
 /* ---------------- boot & auth ---------------- */
 let toastT;
@@ -85,7 +90,7 @@ async function loadAll() {
       d.payments = pay; d.expenses = exp; d.payouts = po; tr.forEach(x => d.tRates[x.id] = x);
       const [aj, pr] = await Promise.all([safe(A.list('payAdj')), safe(A.list('payroll'))]); d.adj = aj || []; d.payroll = pr || [];
     }
-    if (can.sup()) d.regs = (await safe(A.list('registrations'))) || [];
+    if (can.sup()) { d.regs = (await safe(A.list('registrations'))) || []; d.msgs = (await safe(A.list('messages'))) || []; }
     if (can.admin()) { const [us, inv] = await Promise.all([A.list('users'), A.list('invites')]); d.users = us; d.invites = inv; }
   } else if (r === 'teacher') {
     const t = S.prof.teacherId || '';
@@ -94,13 +99,15 @@ async function loadAll() {
     const by = [['teacherId', '==', t]];
     const [mo, mk, aj, pr] = await Promise.all([safe(A.list('monthlyReports', by)), safe(A.list('makeups', by)), safe(A.list('payAdj', by)), safe(A.list('payroll', by))]);
     d.monthly = mo || []; d.makeups = mk || []; d.adj = aj || []; d.payroll = pr || [];
+    d.msgs = (await safe(A.list('messages', by))) || [];
   } else if (r === 'parent') {
     for (const sid of S.prof.studentIds || []) {
-      const [s, b, at, rp, pay] = await Promise.all([safe(A.get('students', sid)), safe(A.get('billing', sid)), safe(A.list('attendance', [['studentId', '==', sid]])), safe(A.list('reports', [['studentId', '==', sid]])), safe(A.list('payments', [['studentId', '==', sid]]))]);
+      const [s, b, at, rp, pay] = await Promise.all([safe(A.get('students', sid)), safe(A.get('billing', sid)), safe(A.list('attendance', [['studentId', '==', sid]])), safe(A.list('reports', [['studentId', '==', sid], ['status', '==', 'approved']])), safe(A.list('payments', [['studentId', '==', sid]]))]);
       if (!s) continue;
       d.students.push(s); if (b) d.billing[sid] = b; d.att.push(...(at || [])); d.reports.push(...(rp || [])); d.payments.push(...(pay || []));
       const [mo, mk] = await Promise.all([safe(A.list('monthlyReports', [['studentId', '==', sid], ['status', '==', 'published']])), safe(A.list('makeups', [['studentId', '==', sid]]))]);
       d.monthly.push(...(mo || [])); d.makeups.push(...(mk || []));
+      d.msgs.push(...((await safe(A.list('messages', [['studentId', '==', sid]]))) || []));
     }
   }
   d.attMap = {}; d.att.forEach(a => d.attMap[a.date + '_' + a.studentId] = a);
@@ -115,7 +122,7 @@ function tabsFor(r) {
     admin: [['dash', 'لوحة الإدارة'], ['regs', 'طلبات التسجيل'], ['sup', 'الإشراف'], ['monthly', 'التقارير الشهرية'], ['acc', 'الحسابات'], ['students', 'الطلاب'], ['teachers', 'المعلمون'], ['people', 'الصلاحيات والنقل']],
     supervisor: [['sup', 'الإشراف'], ['monthly', 'التقارير الشهرية'], ['regs', 'طلبات التسجيل'], ['students', 'الطلاب']],
     accountant: [['acc', 'الحسابات']],
-    teacher: [['mine', 'حلقاتي'], ['mymonth', 'شهري ومستحقاتي']],
+    teacher: teacherTabs,
     parent: [['kids', 'متابعة أبنائي']],
   }[r] || [];
 }
@@ -128,8 +135,12 @@ function render() {
   $('tabs').innerHTML = tabs.map(([k, l]) => `<button role="tab" type="button" data-tab="${k}" aria-selected="${k === S.tab}">${l}${k === 'regs' && newRegs ? ` <span class="cnt">${newRegs}</span>` : ''}</button>`).join('');
   $('tabs').querySelectorAll('button').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; render(); });
   const V = { dash: viewDash, sup: viewSup, acc: viewAcc, students: viewStudents, teachers: viewTeachers, people: viewPeople, regs: viewRegs, monthly: viewMonthly, mine: viewMine, mymonth: viewMyMonth, kids: viewKids }[S.tab];
-  $('main').innerHTML = V ? V() : '';
+  const isT = role() === 'teacher';
+  document.body.classList.toggle('is-teacher', isT);
+  $('tabs').hidden = isT;
+  $('main').innerHTML = isT ? teacherView(S.tab) + bottomNav(S.tab) : V ? V() : '';
   afterRender();
+  if (isT) teacherAfterRender();
 }
 
 /* ---------------- shared helpers ---------------- */
@@ -173,9 +184,10 @@ function sessionCard(o, opts = {}) {
   return `<article class="card ${cur ? 's-' + cur : ''}">
     <div class="row"><div class="who"><b>${esc(s.name)}${o.slot.review ? ' ' + chip('مراجعة', 'late') : ''}${o.slot.makeup ? ' ' + chip('تعويضية', 'res') : ''}</b><span>${opts.showTeacher ? esc(tName(s.teacherId)) + ' · ' : ''}${durOf(s)} دقيقة · الطالب في ${esc(U.zoneName(U.kTz(s)))}</span></div>
     <div class="time"><b>${fmtTime(U.localTime(o.ms, U.VIEW_TZ))}</b><span>بتوقيتك</span></div></div>
-    <div class="chips">${rp ? chip('التقرير مكتوب', 'ok') : chip('بلا تقرير', r && ['absent', 'excused', 'tabsent', 'resched'].includes(cur) ? '' : 'warn')}${opts.pkg ? pkgChip(s) : ''}${mkFor(s.id, S.date) ? chip('التعويض: ' + fmtDay(mkFor(s.id, S.date).date) + ' ' + fmtTime(mkFor(s.id, S.date).time), 'res') : ''}</div>
+    <div class="chips">${rp && rp.status && REP_ST[rp.status] ? chip(REP_ST[rp.status][0], REP_ST[rp.status][1]) : rp ? chip('التقرير مكتوب', 'ok') : chip('بلا تقرير', r && ['absent', 'excused', 'tabsent', 'resched'].includes(cur) ? '' : 'warn')}${opts.pkg ? pkgChip(s) : ''}${mkFor(s.id, S.date) ? chip('التعويض: ' + fmtDay(mkFor(s.id, S.date).date) + ' ' + fmtTime(mkFor(s.id, S.date).time), 'res') : ''}</div>
     <div class="marks">${ST_KEYS.map(k => `<button class="mark ${ST[k].c}" type="button" data-act="mark" data-sid="${s.id}" data-st="${k}" aria-pressed="${cur === k}" ${canMark ? '' : 'disabled'}>${ST[k].l}</button>`).join('')}</div>
-    <div class="actions"><button class="btn blue sm" type="button" data-act="report" data-sid="${s.id}">${rp ? 'تعديل التقرير' : 'كتابة تقرير الحصة'}</button>
+    ${r && r.startedAt ? `<p class="note">بدأ من البوابة ${fmtTime(U.localTime(r.startedAt, U.VIEW_TZ))}${r.endedAt ? ' · أنهى ' + fmtTime(U.localTime(r.endedAt, U.VIEW_TZ)) : ''}${r.lateReason ? ' · سبب التأخير: ' + esc(r.lateReason) : ''}</p>` : ''}
+    <div class="actions">${rp && rp.status === 'submitted' && can.sup() ? `<button class="btn red sm" type="button" data-act="review" data-id="${S.date}_${s.id}">مراجعة التقرير</button>` : ''}<button class="btn blue sm" type="button" data-act="report" data-sid="${s.id}">${rp ? 'تعديل التقرير' : 'كتابة تقرير الحصة'}</button>
     ${rp ? `<button class="btn ghost sm" type="button" data-act="copyrep" data-sid="${s.id}">نسخ رسالة الأهل</button>` : ''}
     ${canMark && ['resched', 'tabsent', 'excused'].includes(cur) && !o.slot.makeup ? `<button class="btn ghost sm" type="button" data-act="mkup" data-sid="${s.id}">${mkFor(s.id, S.date) ? 'تعديل موعد التعويض' : 'جدولة حصة تعويضية'}</button>` : ''}
     ${link ? `<a class="btn ghost sm" href="${esc(link)}" target="_blank" rel="noopener">دخول الحلقة</a>` : ''}
@@ -312,11 +324,76 @@ function viewSup() {
       ${list.length ? `<div class="cards">${list.map(o => sessionCard(o, { showTeacher: true, pkg: true })).join('')}</div>` : '<div class="empty">لا حلقات في هذا اليوم.</div>'}
     </section>
     <aside class="grid" style="align-content:start">
+      ${reviewPanel()}
+      ${supMsgPanel()}
       <section class="panel"><h2>تنبيهات المتابعة</h2>${alertsList(12)}</section>
       <section class="panel"><h2>جودة التسجيل · ${U.monthLabel(m)}</h2>
         <div class="tscroll"><table><thead><tr><th>المعلم</th><th class="num">الحضور</th><th class="num">التقارير</th><th class="num">ممتاز/جيد جدًا</th></tr></thead><tbody>${quality}</tbody></table></div></section>
     </aside>
   </div>`;
+}
+
+/* ---------- report review + teacher messages (supervisor side of the teacher app) ---------- */
+function reviewPanel() {
+  const L = D.reports.filter(r => r.status === 'submitted').sort((a, b) => (a.sentAt || 0) - (b.sentAt || 0));
+  const old = can.admin() ? D.reports.filter(r => !r.status).length : 0;
+  return `<section class="panel"><div class="ph"><h2>تقارير بانتظار مراجعتك</h2>${L.length ? chip(String(L.length), 'warn') : ''}</div>
+    ${old ? `<div class="alert amber"><span style="flex:1"><b>${old} تقرير قديم من غير حالة</b><br><span class="note">خطوة مرة واحدة قبل نشر القواعد الجديدة: تتعلّم «اتوافق عليها» عشان تفضل ظاهرة للأهل.</span></span><button class="btn ghost sm" type="button" data-act="migrep">اعتمادها</button></div>` : ''}
+    ${L.length ? L.slice(0, 12).map(r => { const s = sById(r.studentId); return `<div class="alert amber"><span style="flex:1"><b>${esc(s ? s.name : '—')} · ${fmtDay(r.date)}</b><br><span class="note">${esc(tName(r.teacherId))}${r.video ? ' · فيه فيديو' : ''}</span></span><button class="btn red sm" type="button" data-act="review" data-id="${r.date}_${r.studentId}">مراجعة</button></div>`; }).join('') : '<p class="note">مفيش تقارير مستنية.</p>'}</section>`;
+}
+function openReview(id) {
+  const r = D.repMap[id]; if (!r) return; const s = sById(r.studentId) || {}; const a = D.attMap[id];
+  openSheet(`<h2>تقرير ${esc(s.name || '')} · ${fmtDay(r.date)}</h2><p class="note" style="margin:-6px 0 10px">${esc(tName(r.teacherId))}${a && ST[a.status] ? ' · ' + ST[a.status].l : ''}${a && a.lateReason ? ' · سبب التأخير: ' + esc(a.lateReason) : ''}</p>
+    <div class="rep">${r.newMem ? `<span>الحفظ الجديد: ${esc(r.newMem)}</span>` : ''}${r.review ? `<span>المراجعة: ${esc(r.review)}</span>` : ''}${r.rating ? `<span>التقييم: ${esc(r.rating)}</span>` : ''}${r.homework ? `<span>الواجب: <b>${esc(r.homework)}</b></span>` : ''}${r.notes ? `<span>كلمة للأهل: ${esc(r.notes)}</span>` : ''}${(r.activities || []).length ? `<span>الأنشطة: ${r.activities.map(x => esc(x.title)).join('، ')}</span>` : ''}${r.supNote ? `<span>ملاحظة المعلم لك: ${esc(r.supNote)}</span>` : ''}</div>
+    ${U.safeLink(r.video) ? `<p><a class="btn ghost sm" href="${esc(U.safeLink(r.video))}" target="_blank" rel="noopener">افتح فيديو الحصة</a></p>` : r.noVideo ? '<p class="note">الحصة من غير فيديو.</p>' : ''}
+    <form id="rvF" novalidate><div class="field"><label for="rv-t">سبب الإرجاع أو تعليقك</label><textarea id="rv-t" rows="2" placeholder="مثلًا: الفيديو مقطوع من أول 10 دقايق، ارفعه تاني"></textarea></div><p class="err" id="rv-e" hidden>اكتب سبب الإرجاع.</p>
+    <div class="foot"><button class="btn ghost" type="button" data-act="close">إغلاق</button><div class="actions"><button class="btn ghost" type="button" id="rv-back" style="color:var(--crimson)">رجّعه للمعلم</button><button class="btn red" type="submit">اعتماد</button></div></div></form>`);
+  const done = async patch => { try { await S.api.set('reports', id, { ...patch, reviewedAt: Date.now(), reviewedBy: S.user.uid }, true); closeSheet(); toast(patch.status === 'approved' ? 'اتعتمد التقرير' : 'رجع للمعلم'); await reload(); } catch (x) { fail(x); } };
+  $('rvF').onsubmit = e => { e.preventDefault(); done({ status: 'approved', supComment: $('rv-t').value.trim() }); };
+  $('rv-back').onclick = () => { const v = $('rv-t').value.trim(); if (!v) { $('rv-e').hidden = false; return; } done({ status: 'returned', returnReason: v }); };
+}
+async function migrateOldReports() {
+  const L = D.reports.filter(r => !r.status); if (!L.length) return;
+  if (!confirm(L.length + ' تقرير قديم هيتعلّم «اتوافق عليها». نكمل؟')) return;
+  const t = Date.now();
+  try { await S.api.batch(L.map(r => ({ c: 'reports', id: r.id, data: { ...r, id: undefined, status: 'approved', migratedAt: t } }))); toast('اتعلّم ' + L.length + ' تقرير'); await reload(); } catch (x) { fail(x); }
+}
+function supMsgPanel() {
+  const by = {}; D.msgs.filter(m => !m.studentId).forEach(m => (by[m.teacherId] = by[m.teacherId] || []).push(m));
+  const rows = Object.entries(D.teachers).map(([id, t]) => { const L = (by[id] || []).sort((a, b) => a.at - b.at); const un = L.filter(m => m.from === 'teacher' && !m.read).length; const last = L[L.length - 1];
+    return `<button class="alert" type="button" data-act="supchat" data-t="${id}" style="border:0;width:100%;text-align:start;cursor:pointer"><span style="flex:1"><b>${esc(t.name)}</b><br><span class="note">${last ? esc(last.text).slice(0, 60) : 'لا رسائل'}</span></span>${un ? chip(un + ' جديدة', 'miss') : ''}</button>`; }).join('');
+  return `<section class="panel"><h2>رسائل المعلمين</h2>${rows}</section>${parentThreadsPanel()}`;
+}
+/* teacher ↔ parent threads: the supervisor can read every one of them */
+function parentThreadsPanel() {
+  const by = {}; D.msgs.filter(m => m.studentId).forEach(m => (by[m.studentId] = by[m.studentId] || []).push(m));
+  const L = Object.entries(by).map(([sid, M]) => [sid, M.sort((a, b) => a.at - b.at)]).sort((a, b) => b[1][b[1].length - 1].at - a[1][a[1].length - 1].at);
+  return `<section class="panel"><h2>محادثات المعلمين مع الأهل</h2>${L.length ? L.slice(0, 15).map(([sid, M]) => { const s = sById(sid) || {}, last = M[M.length - 1];
+    return `<button class="alert" type="button" data-act="pthread" data-sid="${esc(sid)}" style="border:0;width:100%;text-align:start;cursor:pointer"><span style="flex:1"><b>أهل ${esc(s.name || '—')} · ${esc(tName(s.teacherId || last.teacherId))}</b><br><span class="note">${esc(last.byName || '')}: ${esc(last.text).slice(0, 60)}</span></span>${chip(String(M.length))}</button>`; }).join('') : '<p class="note">مفيش محادثات لسه.</p>'}</section>`;
+}
+function openParentThread(sid) {
+  const s = sById(sid) || {}, L = D.msgs.filter(m => m.studentId === sid).sort((a, b) => a.at - b.at);
+  openSheet(`<h2>أهل ${esc(s.name || '')} مع ${esc(tName(s.teacherId))}</h2><p class="note" style="margin:-6px 0 10px">للاطّلاع فقط. رسايل المعلم على الشمال.</p><div class="chat" id="chatBox">${L.map(m => `<div class="bub ${m.from === 'teacher' ? '' : 'mine'}"><span>${esc(m.text)}</span><small>${esc(m.byName || '')} · ${fmtDate(U.localDate(m.at, U.VIEW_TZ))} ${fmtTime(U.localTime(m.at, U.VIEW_TZ))}</small></div>`).join('')}</div>
+    <div class="foot"><button class="btn ghost" type="button" data-act="close">إغلاق</button></div>`);
+  $('chatBox').scrollTop = 1e6;
+}
+/* parent side: one thread per child with that child's teacher */
+function openParentChat(sid) {
+  const s = sById(sid); if (!s) return;
+  const L = D.msgs.filter(m => m.studentId === sid).sort((a, b) => a.at - b.at);
+  openSheet(`<h2>رسايل مع ${esc(tName(s.teacherId))}</h2><p class="note" style="margin:-6px 0 10px">عن ${esc(s.name)} · المشرفة تقدر تطّلع على المحادثة.</p><div class="chat" id="chatBox">${L.map(m => `<div class="bub ${m.from === 'parent' ? 'mine' : ''}"><span>${esc(m.text)}</span><small>${esc(m.byName || '')} · ${fmtDate(U.localDate(m.at, U.kTz(s)))} ${fmtTime(U.localTime(m.at, U.kTz(s)))}</small></div>`).join('') || '<p class="note">اكتب أول رسالة للمعلم.</p>'}</div>
+    <form id="pcF" class="chatf" novalidate><input id="pcT" placeholder="اكتب رسالتك للمعلم" autocomplete="off"><button class="btn blue" type="submit">إرسال</button></form>`);
+  $('chatBox').scrollTop = 1e6;
+  L.filter(m => m.from === 'teacher' && !m.read).forEach(m => { m.read = true; S.api.set('messages', m.id, { read: true }, true).catch(() => { }); });
+  $('pcF').onsubmit = async e => { e.preventDefault(); const v = $('pcT').value.trim(); if (!v) return; if (await sendMsg(s.teacherId || '', v, 'parent', sid)) { openParentChat(sid); render(); } };
+}
+function openSupChat(tid) {
+  const L = D.msgs.filter(m => m.teacherId === tid && !m.studentId).sort((a, b) => a.at - b.at);
+  openSheet(`<h2>${esc(tName(tid))}</h2><div class="chat" id="chatBox">${L.map(m => `<div class="bub ${m.from === 'sup' ? 'mine' : ''}"><span>${esc(m.text)}</span><small>${esc(m.byName || '')} · ${fmtDate(U.localDate(m.at, U.VIEW_TZ))} ${fmtTime(U.localTime(m.at, U.VIEW_TZ))}</small></div>`).join('') || '<p class="note">لا رسائل بعد.</p>'}</div>
+    <form id="scF" class="chatf" novalidate><input id="scT" placeholder="رد على المعلم" autocomplete="off"><button class="btn blue" type="submit">إرسال</button></form>`);
+  $('chatBox').scrollTop = 1e6;
+  L.filter(m => m.from === 'teacher' && !m.read).forEach(m => { m.read = true; S.api.set('messages', m.id, { read: true }, true).catch(() => { }); });
+  $('scF').onsubmit = async e => { e.preventDefault(); const v = $('scT').value.trim(); if (!v) return; if (await sendMsg(tid, v, 'sup')) openSupChat(tid); };
 }
 
 /* ================= ACCOUNTS ================= */
@@ -688,6 +765,8 @@ function viewKids() {
       ${legend()}${dotsFor(s, m)}
       ${(() => { const up = D.makeups.filter(k => k.studentId === s.id && k.date >= U.today()).sort((a, b) => a.date.localeCompare(b.date)); return up.length ? `<div class="chips">${up.map(k => { const ms = U.wallToMs(k.date, k.time || '00:00', ACAD_TZ); return chip('حصة تعويضية: ' + fmtDay(U.localDate(ms, U.kTz(s))) + ' ' + fmtTime(U.localTime(ms, U.kTz(s))) + ' بتوقيت ' + U.zoneName(U.kTz(s)), 'res'); }).join('')}</div>` : ''; })()}
       ${monthlyForParent(s)}
+      ${(() => { const M = D.msgs.filter(x => x.studentId === s.id).sort((a, b) => a.at - b.at), un = M.filter(x => x.from === 'teacher' && !x.read).length, last = M[M.length - 1];
+        return `<button class="alert" type="button" data-act="pchat" data-sid="${s.id}" style="border:0;width:100%;text-align:start;cursor:pointer"><span style="flex:1"><b>رسايل مع ${esc(tName(s.teacherId))}</b><br><span class="note">${last ? esc((last.from === 'parent' ? 'إنت: ' : '') + last.text).slice(0, 70) : 'اسأل المعلم أو ابعتله ملاحظة من هنا'}</span></span>${un ? chip(un + ' جديدة', 'miss') : chip('فتح')}</button>`; })()}
       <h3 style="font-size:1rem">آخر تقارير الحصص</h3>
       ${reps.length ? reps.map(r => `<div class="rep"><b>${fmtDay(r.date)}${r.rating ? ' · ' + esc(r.rating) : ''}</b>${r.newMem ? `<span>الحفظ الجديد: ${esc(r.newMem)}</span>` : ''}${r.review ? `<span>المراجعة: ${esc(r.review)}</span>` : ''}${r.homework ? `<span>الواجب: <b>${esc(r.homework)}</b></span>` : ''}${r.notes ? `<span>ملاحظة المعلم: ${esc(r.notes)}</span>` : ''}</div>`).join('') : '<p class="note">لا تقارير بعد.</p>'}
       ${U.safeLink(s.link || (D.teachers[s.teacherId] || {}).room) ? `<a class="btn red" style="align-self:flex-start" href="${esc(U.safeLink(s.link || (D.teachers[s.teacherId] || {}).room))}" target="_blank" rel="noopener">دخول الحلقة</a>` : ''}
@@ -886,6 +965,12 @@ function afterRender() {
 }
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-act]'); if (!t) return; const a = t.dataset.act;
+  if (a.startsWith('t-') || a === 'copyrep2') { if (teacherAct(a, t)) return; }
+  if (a === 'review') return openReview(t.dataset.id);
+  if (a === 'supchat') return openSupChat(t.dataset.t);
+  if (a === 'pthread') return openParentThread(t.dataset.sid);
+  if (a === 'migrep') return migrateOldReports();
+  if (a === 'pchat') return openParentChat(t.dataset.sid);
   if (a === 'backdrop') { if (e.target === t) closeSheet(); return; }
   if (a === 'tf') { S.tf = t.value; render(); return; }
   const go = {
