@@ -120,9 +120,22 @@ function heroCard(x) {
     ${body}
   </section>`;
 }
+/* weekly schedule strip at the top of «اليوم»: the 7 days starting today, Cairo time, today highlighted */
+function weekStrip() {
+  const today = U.parse(cairoToday()).getDay(), act = mine().filter(s => !U.isPaused(s));
+  const days = [0, 1, 2, 3, 4, 5, 6].map(i => (today + i) % 7).map(d => { const L = []; act.forEach(s => U.slotsOf(s).filter(sl => sl.day === d).forEach(sl => L.push({ s, sl }))); L.sort((a, b) => a.sl.time.localeCompare(b.sl.time)); return [d, L]; });
+  const total = days.reduce((n, [, L]) => n + L.length, 0);
+  if (!total) return '';
+  return `<section class="wk" aria-label="جدولي الأسبوعي">
+    <div class="wkh"><h2 class="th2">جدولي الأسبوعي</h2><small>${total === 1 ? 'حصة واحدة' : total === 2 ? 'حصتين' : total + (total <= 10 ? ' حصص' : ' حصة')} في الأسبوع · بتوقيت مصر</small></div>
+    <div class="wks">${days.map(([d, L]) => `<div class="wkd${d === today ? ' now' : ''}${L.length ? '' : ' off'}"><b>${U.DAYS[d]}${d === today ? ' <i>النهارده</i>' : ''}</b>
+      ${L.length ? L.map(x => `<button class="wki" type="button" data-act="t-kid" data-sid="${x.s.id}"><span>${fmtTime(x.sl.time)}</span><em>${esc(x.s.name)}</em><small>${X.durOf(x.s)} د${x.sl.review ? ' · مراجعة' : ''}</small></button>`).join('') : '<span class="wkn">إجازة</span>'}</div>`).join('')}</div>
+  </section>`;
+}
 function todayView() {
   const L = todayList(), nx = nextSession(), x = X.duesOf(tid(), U.thisMonth()), n = needs().length;
-  return `${nx ? heroCard(nx) : `<section class="hero quiet"><span class="tape" aria-hidden="true"></span><span class="hl">الحصة الجاية</span><b class="ht">مفيش حصص تانية النهارده</b><span class="hm">ربنا يبارك في وقتك.</span></section>`}
+  return `${weekStrip()}
+  ${nx ? heroCard(nx) : `<section class="hero quiet"><span class="tape" aria-hidden="true"></span><span class="hl">الحصة الجاية</span><b class="ht">مفيش حصص تانية النهارده</b><span class="hm">ربنا يبارك في وقتك.</span></section>`}
   ${n ? `<button class="tnote warn" type="button" data-act="t-go" data-tab="t-ses">${n === 1 ? 'حصة واحدة محتاجة' : n + ' حصص محتاجة'} تقرير منك ${ICON.chev}</button>` : ''}
   <h2 class="th2">حصص اليوم</h2>
   ${L.length ? `<div class="tlist">${L.map(x => `<button class="trow" type="button" data-act="t-sess" data-sid="${x.s.id}" data-d="${x.date}">
