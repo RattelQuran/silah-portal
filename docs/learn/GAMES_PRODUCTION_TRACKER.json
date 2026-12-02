@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-28",
+  "updated": "2026-12-02",
   "reference_counts_verified": {
     "source": "alefbata.com/lessons, logged-in account, read in Chrome on 2026-11-28",
     "groups": 21,
@@ -58,7 +58,7 @@
         "basis": "Round 2 after Alaa asked to tune it: measured timings applied, shrub outline, pond reveal, title card behaviour. Played to the end with mouse (1100x825) and emulated touch (844x390, 820x1180). Self-assessed; awaiting Alaa's approval."
       },
       "remaining_issues": [
-        "Voice is the best Arabic text-to-speech voice on the device, not recorded audio; the reference uses recorded voice.",
+        "Voice: 7 clips generated in Google AI Studio (Gemini TTS, voice Fola), device voice only as fallback. AI speech, not a human recording; alif-sound clip is very short (0.24s).",
         "Touch tested only in emulation (Playwright hasTouch), not on a real phone or iPad.",
         "Highlight colour is Silah gold instead of the reference's yellow-green (identity rule)."
       ]

@@ -21,14 +21,16 @@ const LOB_GROUND = 616;
 REFGAMES['letters-on-bushes'] = {
   id: 'G-001', name: 'الحروف على الشجيرات',
   assets: { bg: lobSrc('bg.jpg'), card: lobSrc('books.png') },
+  /* recorded with Google AI Studio (Gemini TTS), see audio/README */
+  audio: n => lobSrc('audio/' + n + '.mp3'),
   /* lesson data only: the game code above never names a letter */
   lessons: {
     'alef-ba': {
-      title: 'هَيَّا نَتَعَرَّفُ عَلَى حَرفَي الألِفِ والبَاءِ',
+      title: 'هَيَّا نَتَعَرَّفُ عَلَى حَرفَي الألِفِ والبَاءِ', voice: 'title',
       say: 'هيا نتعرف على حرفي الألف والباء',
       rounds: [
-        { letter: 'أ', name: 'الألف', sound: 'أَ', layout: 'trees', word: 'أسد', pic: 'lion', picW: 340, firstJoins: false },
-        { letter: 'ب', name: 'الباء', sound: 'بَ', layout: 'shrubs', word: 'بطة', pic: 'duck-float', picKind: 'pond', firstJoins: true },
+        { letter: 'أ', name: 'الألف', sound: 'أَ', layout: 'trees', word: 'أسد', pic: 'lion', picW: 340, firstJoins: false, v: { name: 'alif-name', sound: 'alif-sound', word: 'asad' } },
+        { letter: 'ب', name: 'الباء', sound: 'بَ', layout: 'shrubs', word: 'بطة', pic: 'duck-float', picKind: 'pond', firstJoins: true, v: { name: 'ba-name', sound: 'ba-sound', word: 'batta' } },
       ],
     },
   },
@@ -49,7 +51,7 @@ async function lobRound(layer, r, ref, idx) {
      letter shrink 450, gap to the next plant 1450 */
   /* 1. the letter, large, with the pointing hand */
   const big = refEl('div', 'lob-big pop', layer); big.textContent = r.letter;
-  say(r.name);
+  refVoice(r.v.name, r.name);
   await sleep(2500);
   const hint = ref.hand(layer, 512, 470, 'up', 300);
   await new Promise(res => ref.stage.addEventListener('pointerdown', res, { once: true }));
@@ -82,7 +84,7 @@ async function lobRound(layer, r, ref, idx) {
   const order = shuffle([0, 1, 2, 3, 4]);
   for (const k of order) {
     const P = st.plants[k]; st.current = k;
-    P.el.classList.add('show'); SFX.pop(); say(r.sound);
+    P.el.classList.add('show'); SFX.pop(); refVoice(r.v.sound, r.sound);
     await ref.tapOn(P.el, () => { ref.mistakes++; });
     SFX.good(); st.current = -1;
     P.el.classList.add('shrink'); await sleep(450);
@@ -115,7 +117,7 @@ async function lobRound(layer, r, ref, idx) {
   }
   const word = refEl('div', 'lob-word pop', layer);
   word.innerHTML = `<span class="w-all">${esc(r.word)}</span>`;
-  say(r.word);
+  refVoice(r.v.word, r.word);
   st.phase = 'word';
   await sleep(1800);
   const h3 = ref.hand(layer, 300, 175, 'left', 120);
@@ -127,12 +129,12 @@ async function lobRound(layer, r, ref, idx) {
     ? `<span class="w-first">${esc(r.letter)}ـــ</span><span class="w-rest">ـ${esc(r.word.slice(1))}</span>`
     : `<span class="w-lift">${esc(r.letter)}</span><span class="w-rest">${esc(r.word.slice(1))}</span>`;
   word.classList.add('split');
-  say(r.word + '، ' + r.name);
+  refVoice([r.v.word, r.v.name], r.word + '، ' + r.name);
   st.phase = 'split';
   /* the hand returns to the word: a tap replays it; the round moves on by itself shortly after */
   await sleep(2200);
   const h4 = ref.hand(layer, 300, 175, 'left', 120); h4.classList.add('nearword');
-  await Promise.race([ref.tapOn(word, () => { }).then(() => say(r.word)), sleep(3000)]);
+  await Promise.race([ref.tapOn(word, () => { }).then(() => refVoice(r.v.word, r.word)), sleep(3000)]);
   h4.remove(); await sleep(400);
   layer.classList.add('fadeout'); await sleep(600); layer.classList.remove('fadeout');
 }

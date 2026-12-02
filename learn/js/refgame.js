@@ -24,6 +24,21 @@ function handSVG(dir = 'up') {
   <rect x="46" y="104" width="44" height="10" rx="4" fill="#14213D"/></g></svg>`;
 }
 
+/* recorded voice (Google AI Studio, Gemini TTS) with the device voice as fallback.
+   voice(clips, fallbackText): clips is one name or a list played in order; resolves when done. */
+let REF_AUDIO = null;
+function refVoice(clips, fallback) {
+  const list = [].concat(clips || []).filter(Boolean);
+  const src = n => (REF.game && REF.game.audio ? REF.game.audio(n) : null);
+  if (!list.length || !src(list[0])) { if (fallback) say(fallback); return Promise.resolve(); }
+  try { speechSynthesis.cancel(); } catch (e) { }
+  if (REF_AUDIO) { REF_AUDIO.pause(); }
+  return list.reduce((p, n) => p.then(() => new Promise(res => {
+    const a = new Audio(src(n)); REF_AUDIO = a;
+    a.onended = res; a.onerror = () => { if (fallback) say(fallback); res(); };
+    const pr = a.play(); if (pr && pr.catch) pr.catch(() => { if (fallback) say(fallback); res(); });
+  })), Promise.resolve());
+}
 const REF = {
   root: null, stage: null, scaleBox: null, data: null, t0: 0, mistakes: 0,
   fit() {
@@ -54,7 +69,7 @@ const REF = {
     const dim = refEl('div', 'ref-dim', REF.stage);
     const card = refEl('div', 'ref-card pop', REF.stage);
     card.innerHTML = `<p>${esc(data.title)}</p>${g.assets.card ? `<img class="books" src="${g.assets.card}" alt="" draggable="false">` : ''}`;
-    say(data.say || data.title);
+    refVoice(data.voice, data.say || data.title);
     await new Promise(res => REF.stage.addEventListener('pointerdown', res, { once: true }));
     SFX.tap(); card.classList.add('out'); dim.style.opacity = 0; await sleep(350); card.remove(); dim.remove();
     REF.t0 = performance.now(); REF.mistakes = 0;
