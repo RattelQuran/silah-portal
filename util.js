@@ -4,7 +4,7 @@ export const DAY_ORDER = [6, 0, 1, 2, 3, 4, 5];
 export const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 export const ST = { present: { l: 'حضر', c: 'ok' }, late: { l: 'تأخر', c: 'late' }, absent: { l: 'غاب', c: 'miss' }, excused: { l: 'اعتذر', c: 'exc' }, tabsent: { l: 'غاب المعلم', c: 'tab' }, resched: { l: 'تأجلت', c: 'res' } };
 export const ST_KEYS = ['present', 'late', 'absent', 'excused', 'tabsent', 'resched'];
-export const COUNTED = ['present', 'late', 'absent']; // deducted from the package
+export const COUNTED = ['present', 'late', 'absent']; // deducted from the package (except free review-only days, see reviewOnlyOn)
 export const RATINGS = ['ممتاز', 'جيد جدًا', 'جيد', 'يحتاج متابعة'];
 export const ROLES = { admin: 'الإدارة', supervisor: 'الإشراف', accountant: 'الحسابات', teacher: 'معلم', parent: 'ولي أمر' };
 export const CUR = [['EGP', 'جنيه'], ['USD', 'دولار'], ['SAR', 'ريال'], ['AED', 'درهم'], ['EUR', 'يورو'], ['TRY', 'ليرة'], ['KWD', 'دينار كويتي'], ['QAR', 'ريال قطري'], ['GBP', 'جنيه إسترليني']];
@@ -89,19 +89,26 @@ export function nextOccurrence(s, tz, fromMs = Date.now()) {
 }
 
 /* ---------- packages ---------- */
-export function pkgDone(b, att) {
+/** True when every class the student has on day D is a free review slot (مراجعة), so it is not deducted from the package. */
+export function reviewOnlyOn(s, D) {
+  if (!s || !slotsOf(s).some(sl => sl.review)) return false;
+  const os = occurrencesOn([{ ...s, since: '', paused: false, pausedUntil: '' }], D);
+  return os.length > 0 && os.every(o => o.slot.review);
+}
+export function pkgDone(b, att, s) {
   let n = Number(b.doneBefore) || 0; const cs = b.cycleStart || '', ca = Number(b.cycleStartAt) || 0;
   for (const r of att) {
     if (!COUNTED.includes(r.status)) continue;
     if (cs && (r.date < cs || (r.date === cs && (Number(r.at) || 0) < ca))) continue;
+    if (reviewOnlyOn(s, r.date)) continue;
     n++;
   }
   return n;
 }
 /** Package / renewal state for one student. b = billing doc, att = that student's attendance records. */
-export function pkgState(b, att) {
+export function pkgState(b, att, s) {
   if (!b || b.free) return null;
-  const q = Number(b.quota) || 0, done = pkgDone(b, att);
+  const q = Number(b.quota) || 0, done = pkgDone(b, att, s);
   if (b.paidThrough) {
     const days = Math.round((parse(b.paidThrough) - parse(today())) / 864e5);
     const ses = q ? 'الحصة ' + done + ' من ' + q + ' · ' : '';
