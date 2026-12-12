@@ -150,7 +150,7 @@ const attOf = sid => D.att.filter(a => a.studentId === sid);
 const rec = (date, sid) => D.attMap[date + '_' + sid];
 const repOf = (date, sid) => D.repMap[date + '_' + sid];
 const lastReport = sid => D.reports.filter(r => r.studentId === sid).sort((a, b) => (b.date + (b.at || 0)).localeCompare(a.date + (a.at || 0)))[0];
-const pkg = s => U.pkgState(D.billing[s.id], attOf(s.id));
+const pkg = s => U.pkgState(D.billing[s.id], attOf(s.id), s);
 const active = () => D.students.filter(s => !U.isPaused(s));
 const daysOfMonth = m => { const [y, mo] = m.split('-').map(Number); const n = new Date(y, mo, 0).getDate(); return Array.from({ length: n }, (_, i) => m + '-' + U.pad(i + 1)); };
 const durOf = s => Number(s && s.duration) || 30;
